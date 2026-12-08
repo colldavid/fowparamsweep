@@ -1,0 +1,5 @@
+{
+ "type": "naive_stockfish",
+ "seed": 4,
+ "depth": 6
+}
