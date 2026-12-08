@@ -59,6 +59,12 @@ Interpretations, deviations, and engineering choices made while implementing the
   from the Belief's own RNG, keeping the bot and the referee's replay in lockstep.
   `overflowed` latches forever once truncation happens (the belief is no longer
   guaranteed exact), and that latched value is what gets logged.
+- **Cap stays at the brief's 5,000.** Measured on 50 random-vs-random games (the
+  worst case for belief growth; 12 parallel workers): cap=5,000 → 60 ms mean / 0.33 s
+  max per update at cap, zero updates over 0.5 s, truth-in-belief 100% before overflow
+  and 42% after; cap=20,000 → 0.23 s mean / 1.4 s max, 112 updates over 0.5 s, truth
+  after overflow 53%. The acceptance bar is time-based, so 5,000 is the default; the
+  cap is a one-line config change if a later run wants to buy truth rate with time.
 - `filter`, `update_own_move`, and per-board legality of a candidate move
   (`_legal_mask`, used by `refute_move`) are vectorized over the array. `update_own_move`
   needs no per-board legality check except en passant: everything else our move touches

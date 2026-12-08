@@ -178,22 +178,18 @@ class AgentPolicy:
                 timed_out = True
                 break
             m = cands[idx]
-            tot = 0.0
-            legal = []
-            for bi, b in enumerate(boards):
-                if not rules.is_pseudo_legal(b, m):
-                    tot += -1.0
-                    continue
-                v = self.engine.score_move(b, m, depth)
-                if use_count or lam2:
+            legal_idx = [bi for bi, b in enumerate(boards) if rules.is_pseudo_legal(b, m)]
+            legal = [boards[bi] for bi in legal_idx]
+            es = self.engine.score_moves([(b, m) for b in legal], depth)
+            tot = -1.0 * (n - len(legal)) + sum(es)
+            if use_count or lam2:
+                for bi, b in zip(legal_idx, legal):
                     a = b.copy(stack=False)
                     a.push(m)
                     if use_count:
-                        v += lam1 * (terms.vision_count(a, color) - vis_before[bi])
+                        tot += lam1 * (terms.vision_count(a, color) - vis_before[bi])
                     if lam2:
-                        v -= lam2 * (terms.exposure(a, color, kv) - expo_before[bi])
-                tot += v
-                legal.append(b)
+                        tot -= lam2 * (terms.exposure(a, color, kv) - expo_before[bi])
             mean = tot / n
             if use_shrink and legal:
                 sh = terms.shrinkage(m, legal, color,
@@ -300,15 +296,13 @@ class AgentPolicy:
             for mi, afters in g["cells"].items():
                 weight[(mi, o)] = len(afters)
                 reps = afters[:SUB_REPS_PER_CELL]
+                pairs = [(a, r) for r in a_list for a in reps if rules.is_pseudo_legal(a, r)]
+                scored = dict(zip(pairs, self.engine.score_moves(pairs, pdepth)))
+                n_evals += len(pairs)
                 row = []
                 for r in a_list:
-                    vals = []
-                    for a in reps:
-                        if rules.is_pseudo_legal(a, r):
-                            vals.append(-self.engine.score_move(a, r, pdepth))
-                            n_evals += 1
-                        else:
-                            vals.append(1.0)     # their reply impossible here
+                    vals = [-scored[(a, r)] if (a, r) in scored else 1.0   # their reply impossible here
+                            for a in reps]
                     row.append(sum(vals) / len(vals))
                 payoff[(mi, o)] = row
 

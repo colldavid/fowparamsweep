@@ -110,6 +110,8 @@ class UCI:
             pass
         self._start()
 
+    BATCH = 16   # queued position/go pairs per write; small enough for the pipes
+
     def go(self, fen: str, depth: int, multipv: int = 1) -> dict[int, tuple[int, str | None]]:
         """{multipv_index: (cp_from_side_to_move, first_pv_move_uci)}.
         Mate scores are mapped to ±MATE_CP."""
@@ -117,8 +119,27 @@ class UCI:
             self._send(f"setoption name MultiPV value {multipv}")
             self.multipv = multipv
         self._send(f"position fen {fen}\ngo depth {depth}")
+        return self._parse(self._wait("bestmove"))
+
+    def go_many(self, fens: list[str], depth: int) -> list[dict[int, tuple[int, str | None]]]:
+        """Pipelined single-PV searches: Stockfish queues `position`/`go`
+        pairs and runs them in order, so one write per BATCH positions
+        removes the per-call pipe round-trip (the dominant cost at depth 1)."""
+        if self.multipv != 1:
+            self._send("setoption name MultiPV value 1")
+            self.multipv = 1
+        out = []
+        for i in range(0, len(fens), self.BATCH):
+            chunk = fens[i:i + self.BATCH]
+            self._send("".join(f"position fen {f}\ngo depth {depth}\n" for f in chunk)[:-1])
+            for _ in chunk:
+                out.append(self._parse(self._wait("bestmove")))
+        return out
+
+    @staticmethod
+    def _parse(lines: list[str]) -> dict[int, tuple[int, str | None]]:
         out: dict[int, tuple[int, str | None]] = {}
-        for line in self._wait("bestmove"):
+        for line in lines:
             if not line.startswith("info ") or " score " not in line:
                 continue
             tok = line.split()
@@ -207,30 +228,53 @@ class Engine:
         """Centipawns from the side to move's view."""
         return self._eval_fen(self.fen(board), depth, board.is_check())
 
+    def score_moves(self, pairs: list[tuple[chess.Board, chess.Move]], depth: int) -> list[float]:
+        """score_move for many (board, move) pairs with one pipelined engine
+        pass over the distinct, uncached resulting positions."""
+        vals: list[float | None] = [None] * len(pairs)
+        todo: list[tuple[int, str, bool]] = []
+        for i, (board, move) in enumerate(pairs):
+            b = board.copy(stack=False)
+            rules.apply(b, move)
+            them = b.turn
+            us = not them
+            their_king = b.king(them)
+            if their_king is None:
+                vals[i] = 1.0
+                continue
+            our_king = b.king(us)
+            if our_king is not None and b.is_attacked_by(them, our_king):
+                vals[i] = -1.0
+                continue
+            fen = self.fen(b)            # the score depends only on the result
+            v = self.cache.get((fen, depth))
+            if v is not None:
+                vals[i] = v
+            else:
+                todo.append((i, fen, b.is_attacked_by(us, their_king)))
+        if todo:
+            order = list(dict.fromkeys(f for _, f, _ in todo))
+            try:
+                res = self.uci.go_many(order, depth)
+            except EngineDied as e:
+                print(f"engine died ({e}); restarting", file=sys.stderr)
+                self.uci.restart()
+                try:
+                    res = self.uci.go_many(order, depth)
+                except EngineDied:
+                    print("engine unusable; scoring batch as loss", file=sys.stderr)
+                    res = [{} for _ in order]
+            by_fen = dict(zip(order, res))
+            for i, fen, in_check in todo:
+                r = by_fen[fen]
+                cp = r[1][0] if 1 in r else (-MATE_CP if in_check else 0)
+                v = -max(-1.0, min(1.0, math.tanh(cp / 600.0)))
+                self.cache[(fen, depth)] = v
+                vals[i] = v
+        return vals  # type: ignore[return-value]
+
     def score_move(self, board: chess.Board, move: chess.Move, depth: int) -> float:
-        b = board.copy(stack=False)
-        rules.apply(b, move)
-        them = b.turn
-        us = not them
-        their_king = b.king(them)
-        if their_king is None:
-            return 1.0
-        our_king = b.king(us)
-        if our_king is not None and b.is_attacked_by(them, our_king):
-            return -1.0
-        fen = self.fen(b)                # the score depends only on the result
-        key = (fen, depth)
-        v = self.cache.get(key)
-        if v is not None:
-            return v
-        try:
-            cp = self._eval_fen(fen, depth, b.is_attacked_by(us, their_king))
-            v = -max(-1.0, min(1.0, math.tanh(cp / 600.0)))
-        except EngineDied:
-            print(f"engine unusable on {fen}; scoring as loss", file=sys.stderr)
-            v = -1.0
-        self.cache[key] = v
-        return v
+        return self.score_moves([(board, move)], depth)[0]
 
     def top_moves(self, board: chess.Board, depth: int, n: int) -> list[chess.Move] | None:
         """Top-n replies by Stockfish. None if MultiPV is not allowed here
