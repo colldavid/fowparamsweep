@@ -1,0 +1,22 @@
+playing 50 random-vs-random games ...
+replaying exact beliefs (cap=inf, until size > cap) ...
+exact: 876 decision plies checked across 50 games; truth-in-belief = 1.0000  (max exact size seen 42056)
+replaying capped beliefs (cap=5000) ...
+{
+ "games": 50,
+ "cap": 5000,
+ "exact_plies_checked": 876,
+ "exact_truth_rate": 1.0,
+ "capped_plies": 6186,
+ "capped_truth_rate": 0.5129324280633689,
+ "overflowed_fraction": 0.8583899127061105,
+ "truth_rate_before_overflow": 1.0,
+ "truth_rate_after_overflow": 0.4325800376647834,
+ "update_s_mean": 0.6979903645652166,
+ "update_s_p95": 3.877499299996998,
+ "update_s_max": 8.417506800033152,
+ "update_s_at_cap_mean": 2.581211813174127,
+ "update_s_at_cap_max": 8.417506800033152,
+ "plies_over_0.5s": 1683
+}
+M3 FAIL

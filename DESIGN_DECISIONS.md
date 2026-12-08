@@ -26,29 +26,44 @@ Interpretations, deviations, and engineering choices made while implementing the
   pseudo-legal), but `terminal()` implements the rule anyway and the test constructs an
   artificial boxed-king position.
 
-## Belief (`fow/belief.py`)
+## Belief (`fow/belief.py`, `fow/fowfast.c`)
 
-- Boards are stored as tuples `(placement64, turn, castling_bitboard, ep_square|-1)` —
-  never as live `chess.Board` objects. The ep component uses xfen semantics (set only if
-  an enemy pawn could pseudo-legally capture) to maximize deduplication.
-- **Expansion children are produced by direct placement surgery** (string edit handling
-  ep/castling/promotion/rights) instead of `push()`/`pop()` — this and the early
-  rejection are what keep the pure-Python update near budget. Surgery is verified
-  equivalent to python-chess `push()` over ~25k random-game moves in
-  `tests/test_belief.py` (this caught a real bug: capturing a king must also clear that
-  side's castling rights, because `clean_castling_rights()` does).
+- Boards are stored as rows of a NumPy `uint8` array, 66 bytes each: placement[64]
+  (FEN letters, `-` empty), castling bits, ep square — never as live `chess.Board`
+  objects. All rows share the side to move, so it lives on the Belief, not the key. The
+  ep byte uses xfen semantics (set only if an enemy pawn could pseudo-legally capture)
+  to maximize deduplication.
+- **Expansion children are produced by direct placement surgery** (ep/castling/promotion/
+  rights handled explicitly) instead of `push()`/`pop()`. Surgery is verified equivalent
+  to python-chess `push()` over ~25k random-game moves in `tests/test_belief.py` (this
+  caught a real bug: capturing a king must also clear that side's castling rights,
+  because `clean_castling_rights()` does).
+- **The pure-Python tracker failed the M3 speed bar** (2.6 s mean / 8.4 s max per update
+  at cap=5000 vs. the 0.5 s requirement; exactness was 100%). Per the brief, the hot path
+  — opponent move generation, early rejection, full consistency check, dedup — was ported
+  to a ~300-line dependency-free C file loaded through `ctypes` (no Python-ABI coupling;
+  `_fast.py` builds it with whatever `gcc`/`cc`/`clang` is on PATH, and falls back to
+  the Python reference if none is). The compiled core brought the mean update at cap to
+  ~0.2 s. The Python implementation remains the reference and
+  `test_compiled_core_matches_reference_on_1000_positions` asserts set equality, pruned
+  and unpruned, on >1,000 random positions (the brief's requirement for any port).
 - **Early rejection during expansion** uses the *next* observation: destination seen
   empty, capture of a piece we still see standing, source square still visibly occupied,
   visible piece-letter mismatch, and the ep-captured-pawn square still showing our pawn.
-  Tests assert pruned+filter ≡ unpruned+filter.
-- **Cap handling:** uniform subset via `rng.sample(sorted(keys), cap)` — sorting makes
-  truncation deterministic under Python's randomized string hashing. `overflowed`
-  latches forever once truncation happens (the belief is no longer guaranteed exact),
-  and that latched value is what gets logged.
-- `update_own_move` applies our move by surgery to all boards without per-board legality
-  checks, except en passant: everything else our move touches is visible and therefore
-  identical across consistent boards. An ep capture drops boards lacking the ep right —
-  which is exactly the correct refutation.
+  The full per-square consistency check then runs on every surviving child before dedup,
+  because their move can reveal squares unrelated to it. Tests assert pruned ≡
+  unpruned+filter.
+- **Cap handling happens inside the core as seeded reservoir sampling** over the stream
+  of unique children, so a position with 10⁵–10⁶ consistent successors never gets
+  materialized in Python (that tail was the last thing over 0.5 s). The seed is drawn
+  from the Belief's own RNG, keeping the bot and the referee's replay in lockstep.
+  `overflowed` latches forever once truncation happens (the belief is no longer
+  guaranteed exact), and that latched value is what gets logged.
+- `filter`, `update_own_move`, and per-board legality of a candidate move
+  (`_legal_mask`, used by `refute_move`) are vectorized over the array. `update_own_move`
+  needs no per-board legality check except en passant: everything else our move touches
+  is visible and therefore identical across consistent boards. An ep capture drops boards
+  lacking the ep right — exactly the correct refutation.
 
 ## Determinism and truth-in-belief (`fow/agent.py` BeliefDriver, referee enrichment)
 
@@ -84,6 +99,16 @@ Interpretations, deviations, and engineering choices made while implementing the
 
 ## Engine scoring (`fow/engine.py`)
 
+- **Transport is a hand-rolled synchronous UCI client, not `chess.engine.SimpleEngine`.**
+  Profiling a B1 decision showed python-chess's asyncio layer costing ~2.2 ms per
+  depth-1 call on Windows against ~0.3 ms for a raw pipe round-trip; at ~1,000 calls per
+  decision that is the difference between 2.9 s and ~1 s per move. The FEN sent to the
+  engine is also built directly from bitboards (`board_fen()` alone was 0.25 ms). Both
+  transports proved equally stable under a 3,000-call stress test; the spontaneous
+  Stockfish exits seen in the first smoke game were not reproducible in isolation, and
+  the client restarts the engine and logs the exit code and last lines if they recur.
+- The score cache is keyed by the *resulting* position (plus depth), not (board, move),
+  since the score depends only on the result; transpositions across candidates share it.
 - The brief's rule exactly: make the move, then +1 if their king is gone, −1 if our king
   is attacked on the result (clairvoyant opponent), else `−clamp(tanh(cp/600))` with cp
   from the side to move (the opponent) at `depth`. MultiPV is never used on the

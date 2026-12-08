@@ -165,12 +165,7 @@ class NaiveStockfishPolicy(VisiblePolicy):
             if fog:
                 park = max(fog, key=lambda s: (chess.square_distance(s, my_k), -s))
                 b.set_piece_at(park, chess.Piece(chess.KING, them))
-        mv = None
-        try:
-            res = self.engine.sf.play(b, chess.engine.Limit(depth=self.depth))
-            mv = res.move
-        except Exception:
-            mv = None
+        mv = self.engine.play(b, self.depth)
         cands = self.safe_moves()
         if mv is None or not rules.is_pseudo_legal(self.visible_board(), mv):
             mv = self.rng.choice(cands)

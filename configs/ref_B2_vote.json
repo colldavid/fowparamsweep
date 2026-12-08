@@ -1,0 +1,14 @@
+{
+ "type": "agent",
+ "root_rule": "vote",
+ "info_term": "count",
+ "lambda1": 0.0,
+ "lambda2": 0.0,
+ "mix_topk": 3,
+ "mix_temp": 0.05,
+ "time_cap_s": 3.0,
+ "cap": 5000,
+ "k_samples": 128,
+ "depth": 1,
+ "seed": 21
+}
