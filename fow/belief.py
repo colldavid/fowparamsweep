@@ -346,6 +346,26 @@ class Belief:
         if (o == ek).any():
             pl[~vis[None, :] & (pl == ek)] = _EMPTY
         pl[:, vis] = o[vis]
+        # a visible enemy piece may duplicate a hidden copy: trim hidden
+        # enemy material back to legal counts (8 pawns, 16 pieces), pawns first
+        enemy = _OWN[not self.color]
+        e_pawn = enemy[0]
+        fog_cols = np.flatnonzero(~vis)
+        pawns = (pl == e_pawn).sum(axis=1)
+        pieces = np.isin(pl, enemy).sum(axis=1)
+        for r in np.flatnonzero((pawns > 8) | (pieces > 16)):
+            row = pl[r]
+            hidden = [s for s in fog_cols if row[s] in enemy]
+            hidden.sort(key=lambda s: (row[s] != e_pawn, s))   # pawns, then others
+            excess_p, excess_t = int(pawns[r]) - 8, int(pieces[r]) - 16
+            for s in hidden:
+                if excess_p <= 0 and excess_t <= 0:
+                    break
+                if row[s] == e_pawn and excess_p > 0 or excess_t > 0:
+                    if row[s] == e_pawn:
+                        excess_p -= 1
+                    excess_t -= 1
+                    row[s] = _EMPTY
         for bit, ksq, ksym, rsq, rsym in self._CASTLE_REQ:
             bad = (pl[:, ksq] != ord(ksym)) | (pl[:, rsq] != ord(rsym))
             new[bad, 64] &= 255 - bit

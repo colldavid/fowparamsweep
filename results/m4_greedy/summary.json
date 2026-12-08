@@ -1,0 +1,25 @@
+{
+ "a": "configs/ref_B1_vote.json",
+ "b": "configs/greedy.json",
+ "games": 100,
+ "pairs": 50,
+ "score_a": 0.96,
+ "ci95": [
+  0.92,
+  0.99
+ ],
+ "elo_diff": 552.0844966846421,
+ "elo_ci95": [
+  424.27913614144484,
+  798.2540778390188
+ ],
+ "wins": 96,
+ "draws": 0,
+ "losses": 4,
+ "reasons": {
+  "terminal": 100
+ },
+ "mean_plies": 39.1,
+ "sprt": null,
+ "tc": "240+4"
+}

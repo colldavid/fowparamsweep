@@ -88,6 +88,7 @@ class AgentPolicy:
         self.obs: str | None = None
         self._ranked: list[tuple[float, chess.Move]] = []
         self._rejected: set[chess.Move] = set()
+        self._boards: list[chess.Board] = []
 
     # -- protocol hooks -----------------------------------------------------
 
@@ -119,7 +120,9 @@ class AgentPolicy:
         return self._fallback()
 
     def _fallback(self) -> chess.Move:
-        V = self._visible_board(self.driver.sample() if self.driver.belief.size else [])
+        # never touch rng_sample here: the referee's replay mirrors one
+        # sample() per decision, so use the boards that decision already drew
+        V = self._visible_board(self._boards)
         for m in rules.safe_moves(V, self.obs):
             if m not in self._rejected:
                 return m
@@ -165,6 +168,7 @@ class AgentPolicy:
         depth = int(cfg["depth"])
         self.engine.new_decision()
         boards = self.driver.sample()
+        self._boards = boards
         cands = self._candidates(boards)
         n = len(boards)
 
@@ -249,6 +253,7 @@ class AgentPolicy:
                "color": "white" if color == chess.WHITE else "black",
                "time_s": round(time.monotonic() - t0, 4),
                "belief_size": bel.size, "overflowed": bel.overflowed, "repaired": bel.repaired,
+               "unsupported": self.engine.unsupported, "engine_deaths": self.engine.deaths,
                "k": n, "root_rule": cfg["root_rule"], "info_term": cfg["info_term"],
                "lambda1": lam1, "lambda2": lam2,
                "chosen": chosen_u,
@@ -309,13 +314,15 @@ class AgentPolicy:
             for mi, afters in g["cells"].items():
                 weight[(mi, o)] = len(afters)
                 reps = afters[:SUB_REPS_PER_CELL]
-                pairs = [(a, r) for r in a_list for a in reps if rules.is_pseudo_legal(a, r)]
-                scored = dict(zip(pairs, self.engine.score_moves(pairs, pdepth)))
-                n_evals += len(pairs)
+                keys = [(ai, r) for r in a_list for ai, a in enumerate(reps)
+                        if rules.is_pseudo_legal(a, r)]
+                es = self.engine.score_moves([(reps[ai], r) for ai, r in keys], pdepth)
+                scored = dict(zip(keys, es))
+                n_evals += len(keys)
                 row = []
                 for r in a_list:
-                    vals = [-scored[(a, r)] if (a, r) in scored else 1.0   # their reply impossible here
-                            for a in reps]
+                    vals = [-scored[(ai, r)] if (ai, r) in scored else 1.0   # reply impossible here
+                            for ai in range(len(reps))]
                     row.append(sum(vals) / len(vals))
                 payoff[(mi, o)] = row
 

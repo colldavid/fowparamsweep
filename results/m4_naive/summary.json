@@ -1,0 +1,25 @@
+{
+ "a": "configs/ref_B1_vote.json",
+ "b": "configs/naive_stockfish.json",
+ "games": 100,
+ "pairs": 50,
+ "score_a": 0.985,
+ "ci95": [
+  0.96,
+  1.0
+ ],
+ "elo_diff": 726.9379885767729,
+ "elo_ci95": [
+  552.0844966846421,
+  1199.8261952903774
+ ],
+ "wins": 98,
+ "draws": 1,
+ "losses": 1,
+ "reasons": {
+  "terminal": 100
+ },
+ "mean_plies": 40.57,
+ "sprt": null,
+ "tc": "240+4"
+}

@@ -93,7 +93,7 @@ in the summary table.
 | 1 | rules | `pytest tests/test_rules.py` | **green** (14 tests) |
 | 2 | v0 bot + referee | 20 games, zero protocol errors | **accepted** — 20/20 adjudicated by the rules, no junk/timeouts |
 | 3 | belief tracker | truth-in-belief 100% until first overflow; < 0.5 s/update at cap | **accepted** — 50 random-vs-random games: exact set 100% on 876 decision plies (sets up to 42k boards); cap=5000: 100% before overflow, 60 ms mean / 0.33 s max per update at cap, 0 updates over 0.5 s (`harness/belief_check.py`; needed the compiled core in `fow/fowfast.c` — pure Python was 2.6 s mean) |
-| 4 | engine + vote agent (λ=0) | ≥ 85% vs greedy, ≥ 60% vs naive_stockfish, 100 games each at B1, never over `time_cap_s` | *(running)* |
+| 4 | engine + vote agent (λ=0) | ≥ 85% vs greedy, ≥ 60% vs naive_stockfish, 100 games each at B1, never over `time_cap_s` | **accepted** — vs greedy 0.96 [0.92, 0.99], vs naive_stockfish 0.985 [0.96, 1.00]; all 200 games decided by the rules (no forfeits); think time mean 1.2 s / max 7.96 s under 12-game load with an 8 s cap (the guard truncated scoring on 0.4% of moves). A first run before the belief-repair fix had 8 agent forfeits in 100 games from empty-belief decisions; see DESIGN_DECISIONS. |
 | 5 | terms | unit tests | **green** (5 tests) |
 | 6 | ladder null test | 200 games same config / different seed → CI ∋ 0.5 | *(pending)* |
 | 7 | subgame root | < 1 s/move overhead at k=128; ≥ 50% vs vote at B2 over 200 games | *(pending)* |
@@ -110,8 +110,8 @@ depth) is what is held fixed.
 | run | predicted (before) | actual (after) |
 |-----|--------------------|----------------|
 | null test (same config, different seed), 200 games | CI contains 0.5 | *(pending)* |
-| vote λ=0 at B1 vs greedy, 100 games | ≥ 0.85 | *(pending)* |
-| vote λ=0 at B1 vs naive_stockfish, 100 games | ≥ 0.60 | *(pending)* |
+| vote λ=0 at B1 vs greedy, 100 games | ≥ 0.85 | **0.96** [0.92, 0.99] |
+| vote λ=0 at B1 vs naive_stockfish, 100 games | ≥ 0.60 | **0.985** [0.96, 1.00] |
 | subgame vs vote at B2, 200 games | ≥ 0.50, under 1 s/move | *(pending)* |
 | fun-size cells | small positive effect for λ₂ cells at B1, shrinking at B2 only for λ₁; flat is a valid outcome | *(pending)* |
 

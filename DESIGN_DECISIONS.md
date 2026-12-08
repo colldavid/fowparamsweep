@@ -122,6 +122,15 @@ Interpretations, deviations, and engineering choices made while implementing the
   transports proved equally stable under a 3,000-call stress test; the spontaneous
   Stockfish exits seen in the first smoke game were not reproducible in isolation, and
   the client restarts the engine and logs the exit code and last lines if they recur.
+- **Stockfish 19 refuses "unsupported" FENs fatally** (`CRITICAL ERROR ... Unsupported
+  position. WHITE has more than 8 pawns.` and it exits). The "spontaneous" engine deaths
+  seen early on were all this: repaired belief boards with duplicated enemy material,
+  and naive_stockfish's fog-as-empty boards with the parked enemy king in check. Every
+  position is now checked with python-chess's `status()` against the mask `UNSUPPORTED`
+  before it is sent; such positions are scored as a loss for the mover (the brief's
+  rule) and counted in `Engine.unsupported`. Engine deaths went from 79 per 100 games
+  to zero. The repair also trims hidden enemy duplicates back to ≤ 8 pawns / ≤ 16
+  pieces, and the naive bot parks the king on an unattacked fog square.
 - The score cache is keyed by the *resulting* position (plus depth), not (board, move),
   since the score depends only on the result; transpositions across candidates share it.
 - The brief's rule exactly: make the move, then +1 if their king is gone, −1 if our king

@@ -39,6 +39,16 @@ MATE_CP = 100000
 _PT_SYMS = [(chess.PAWN, "Pp"), (chess.KNIGHT, "Nn"), (chess.BISHOP, "Bb"),
             (chess.ROOK, "Rr"), (chess.QUEEN, "Qq"), (chess.KING, "Kk")]
 _RUNS = re.compile(r"-+")
+# positions Stockfish 19 refuses with a fatal "Unsupported position" error
+# (a repaired belief board or a fog-as-empty board can have them)
+UNSUPPORTED = (chess.STATUS_TOO_MANY_KINGS | chess.STATUS_NO_WHITE_KING | chess.STATUS_NO_BLACK_KING
+               | chess.STATUS_PAWNS_ON_BACKRANK | chess.STATUS_TOO_MANY_WHITE_PAWNS
+               | chess.STATUS_TOO_MANY_BLACK_PAWNS | chess.STATUS_TOO_MANY_WHITE_PIECES
+               | chess.STATUS_TOO_MANY_BLACK_PIECES | chess.STATUS_OPPOSITE_CHECK)
+
+
+def unsupported(board: chess.Board) -> bool:
+    return bool(board.status() & UNSUPPORTED)
 
 
 def find_stockfish() -> str:
@@ -89,7 +99,8 @@ class UCI:
             self.proc.stdin.write(s + "\n")
             self.proc.stdin.flush()
         except OSError as e:
-            raise EngineDied(str(e))
+            raise EngineDied(f"{e} on write; exit code {self.proc.poll()}; "
+                             f"last cmd {s[:80]!r}")
 
     def _wait(self, prefix: str) -> list[str]:
         lines = []
@@ -104,6 +115,11 @@ class UCI:
 
     def restart(self):
         self.deaths += 1
+        for f in (self.proc.stdin, self.proc.stdout):
+            try:
+                f.close()               # a dead pipe's buffered writer raises on flush
+            except OSError:
+                pass
         try:
             self.proc.kill()
         except OSError:
@@ -173,6 +189,7 @@ class Engine:
         self.path = path or find_stockfish()
         self.uci = UCI(self.path, {"Threads": threads, "Hash": hash_mb})
         self.cache: dict = {}
+        self.unsupported = 0             # positions scored as lost without the engine
 
     @property
     def deaths(self) -> int:
@@ -235,6 +252,9 @@ class Engine:
             v = self.cache.get((fen, depth))
             if v is not None:
                 vals[i] = v
+            elif unsupported(b):         # the brief: treat as a terminal loss and log it
+                self.unsupported += 1
+                self.cache[(fen, depth)] = vals[i] = -1.0
             else:
                 todo.append((i, fen, b.is_attacked_by(us, their_king)))
         if todo:
@@ -269,6 +289,9 @@ class Engine:
             return None
         if board.is_attacked_by(chess.BLACK, wk) or board.is_attacked_by(chess.WHITE, bk):
             return None
+        if unsupported(board):
+            self.unsupported += 1
+            return None
         try:
             res = self._go(board, depth, multipv=n)
         except EngineDied:
@@ -285,6 +308,9 @@ class Engine:
 
     def play(self, board: chess.Board, depth: int) -> chess.Move | None:
         """Best move (used by the naive_stockfish opponent)."""
+        if unsupported(board):
+            self.unsupported += 1
+            return None
         try:
             res = self._go(board, depth)
         except EngineDied:

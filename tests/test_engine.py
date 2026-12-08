@@ -70,6 +70,22 @@ def test_mated_side_scores_as_lost(eng):
     assert eng.score_move(b, chess.Move.from_uci("h5f7"), 1) > 0.99
 
 
+def test_unsupported_positions_never_reach_stockfish(eng):
+    # 9 white pawns (a repaired belief can produce this): Stockfish 19 would
+    # exit with "Unsupported position"; we must score it as lost and survive
+    b = chess.Board("4k3/8/8/8/8/P7/PPPPPPPP/4K3 b - - 0 1")
+    deaths = eng.deaths
+    assert eng.score_move(b, chess.Move.from_uci("e8e7"), 1) == -1.0
+    assert eng.unsupported >= 1 and eng.deaths == deaths
+    # the naive bot's fog board: side not to move in check
+    b = chess.Board("4k3/8/8/7Q/8/8/8/4K3 w - - 0 1")     # Qh5 attacks e8 with white to move
+    assert E.unsupported(b)
+    assert eng.play(b, 2) is None and eng.deaths == deaths
+    assert eng.top_moves(b, 1, 3) is None
+    # a normal position still works afterwards
+    assert -1 < eng.score_move(chess.Board(), chess.Move.from_uci("e2e4"), 1) < 1
+
+
 def test_fen_matches_python_chess(eng):
     b = chess.Board()
     b.push_uci("e2e4"); b.push_uci("d7d5")

@@ -230,6 +230,25 @@ def test_filter_repairs_instead_of_emptying():
     assert ok.size == 1 and ok.repaired == 0
 
 
+def test_repair_trims_duplicated_enemy_material():
+    # black (us) believes white's pawns are still at home; truth has them
+    # advanced where black sees them -> naive overwrite would give 11 pawns
+    truth = chess.Board("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+    for u in ("e2e4", "e7e5", "d2d4", "e5d4", "c2c3"):
+        truth.push_uci(u)                                    # black to move
+    wrong = chess.Board("rnbqkbnr/pppp1ppp/8/8/3p4/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1")
+    bel = B.Belief(chess.BLACK, cap=None, seed=0)
+    bel.set_keys([B.board_key(wrong)], chess.BLACK)
+    obs = rules.observation(truth, chess.BLACK)
+    bel.filter(obs)
+    assert bel.repaired == 1
+    for r in bel.arr:
+        pl = r[:64]
+        assert (pl == ord("P")).sum() <= 8
+        assert np.isin(pl, B._OWN[chess.WHITE]).sum() <= 16
+        assert B.key_consistent(r.tobytes(), obs, chess.BLACK)
+
+
 def test_safe_moves_are_true_legal():
     for b in random_game_positions(11, n_games=25, max_plies=50):
         if rules.terminal(b) is not None:

@@ -146,8 +146,11 @@ class NaiveStockfishPolicy(VisiblePolicy):
         if b.king(them) is None:
             my_k = b.king(self.color)
             fog = [s for s in range(64) if self.obs[s] == "?" and b.piece_at(s) is None]
-            if fog:
-                park = max(fog, key=lambda s: (chess.square_distance(s, my_k), -s))
+            # Stockfish refuses a position whose side-not-to-move is in check,
+            # so park it on an unattacked fog square (farthest from our king)
+            quiet = [s for s in fog if not b.is_attacked_by(self.color, s)] or fog
+            if quiet:
+                park = max(quiet, key=lambda s: (chess.square_distance(s, my_k), -s))
                 b.set_piece_at(park, chess.Piece(chess.KING, them))
         mv = self.engine.play(b, self.depth)
         cands = self.safe_moves()
