@@ -213,21 +213,6 @@ class Engine:
             self.uci.restart()
             return self.uci.go(fen, depth, multipv)   # second death propagates
 
-    def _eval_fen(self, fen: str, depth: int, in_check: bool) -> int:
-        try:
-            res = self.uci.go(fen, depth)
-        except EngineDied as e:
-            print(f"engine died ({e}) on {fen}; restarting", file=sys.stderr)
-            self.uci.restart()
-            res = self.uci.go(fen, depth)
-        if 1 not in res:                 # no legal moves for the side to move
-            return -MATE_CP if in_check else 0
-        return res[1][0]
-
-    def eval_cp(self, board: chess.Board, depth: int) -> int:
-        """Centipawns from the side to move's view."""
-        return self._eval_fen(self.fen(board), depth, board.is_check())
-
     def score_moves(self, pairs: list[tuple[chess.Board, chess.Move]], depth: int) -> list[float]:
         """score_move for many (board, move) pairs with one pipelined engine
         pass over the distinct, uncached resulting positions."""

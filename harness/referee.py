@@ -156,17 +156,17 @@ def play_game(game_id: str, white_cfg: str, black_cfg: str, out_dir: str,
             if mv is not None and remaining[mover] < 0:
                 result, reason = protocol.fmt_color(other), "timeout"
                 mv = None
-            if mv is None:
-                records.append(rec)
-                break
-            remaining[mover] += inc_s
-            rec.update(move=mv.uci(), time_s=round(elapsed, 4),
-                       remaining_s=round(remaining[mover], 2))
+            rec["time_s"] = round(elapsed, 4)
             if rejected:
                 rec["rejected"] = rejected
             log = bots[mover].pop_log(ply)
             if log is not None:
                 rec["bot"] = log
+            if mv is None:
+                records.append(rec)
+                break
+            remaining[mover] += inc_s
+            rec.update(move=mv.uci(), remaining_s=round(remaining[mover], 2))
 
         board.push(mv)
         records.append(rec)

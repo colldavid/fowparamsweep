@@ -34,6 +34,7 @@ class VisiblePolicy:
         self._king_moved = False
         self._rook_moved = {True: False, False: False}   # kingside / queenside
         self._cands: list[chess.Move] = []
+        self._rejected: set[chess.Move] = set()
 
     def set_color(self, color):
         self.color = color
@@ -51,6 +52,7 @@ class VisiblePolicy:
 
     def on_obs(self, ply, obs):
         self.obs = obs
+        self._rejected.clear()
         self._track_castling()
 
     def on_forced(self, move):
@@ -76,39 +78,21 @@ class VisiblePolicy:
         b.castling_rights = rights
         return b
 
-    def _is_safe(self, board: chess.Board, m: chess.Move) -> bool:
-        obs = self.obs
-        if board.is_castling(m) or (
-                board.piece_type_at(m.from_square) == chess.KING
-                and abs(chess.square_file(m.to_square) - chess.square_file(m.from_square)) > 1):
-            home = 0 if self.color == chess.WHITE else 7
-            files = (5, 6) if chess.square_file(m.to_square) == 6 else (1, 2, 3)
-            return all(obs[chess.square(f, home)] == "-" for f in files)
-        for s in chess.SquareSet.between(m.from_square, m.to_square):
-            if obs[s] != "-":
-                return False
-        dest = obs[m.to_square]
-        if board.piece_at(m.to_square) is not None:      # visible capture
-            return True
-        return dest == "-"
-
     def safe_moves(self) -> list[chess.Move]:
-        V = self.visible_board()
-        moves = sorted(rules.pseudo_legal_moves(V), key=lambda m: m.uci())
-        safe = [m for m in moves if self._is_safe(V, m)]
-        return safe if safe else moves                   # forced risk fallback
+        return rules.safe_moves(self.visible_board(), self.obs)
 
     def _log(self, policy, move, t0):
         return {"policy": policy, "color": "white" if self.color == chess.WHITE else "black",
                 "chosen": move.uci(), "time_s": round(time.monotonic() - t0, 4)}
 
     def on_reject(self, move):
+        self._rejected.add(move)
         self._cands = [m for m in self._cands if m != move]
 
     def next_choice(self) -> chess.Move:
         if not self._cands:
             self._cands = [m for m in sorted(rules.pseudo_legal_moves(self.visible_board()),
-                                             key=lambda m: m.uci())]
+                                             key=lambda m: m.uci()) if m not in self._rejected]
         return self._cands.pop(0)
 
     def close(self):

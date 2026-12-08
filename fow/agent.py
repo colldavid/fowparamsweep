@@ -87,6 +87,7 @@ class AgentPolicy:
         self.driver: BeliefDriver | None = None
         self.obs: str | None = None
         self._ranked: list[tuple[float, chess.Move]] = []
+        self._rejected: set[chess.Move] = set()
 
     # -- protocol hooks -----------------------------------------------------
 
@@ -96,6 +97,7 @@ class AgentPolicy:
 
     def on_obs(self, ply, obs):
         self.obs = obs
+        self._rejected.clear()
         self.driver.on_obs(ply, obs)
 
     def on_forced(self, move):
@@ -105,13 +107,25 @@ class AgentPolicy:
         self.driver.on_own_move(move)
 
     def on_reject(self, move):
+        self._rejected.add(move)
         self.driver.on_reject(move)
         self._ranked = [(s, m) for s, m in self._ranked if m != move]
 
     def next_choice(self) -> chess.Move:
+        """After a rejection: next by score, then guaranteed-legal safe moves,
+        never a move already rejected this turn."""
         if self._ranked:
             return self._ranked.pop(0)[1]
-        V = self._visible_board([])
+        return self._fallback()
+
+    def _fallback(self) -> chess.Move:
+        V = self._visible_board(self.driver.sample() if self.driver.belief.size else [])
+        for m in rules.safe_moves(V, self.obs):
+            if m not in self._rejected:
+                return m
+        for m in sorted(rules.pseudo_legal_moves(V), key=lambda m: m.uci()):
+            if m not in self._rejected:
+                return m
         return sorted(rules.pseudo_legal_moves(V), key=lambda m: m.uci())[0]
 
     def close(self):
@@ -154,10 +168,9 @@ class AgentPolicy:
         cands = self._candidates(boards)
         n = len(boards)
 
-        if not boards or not cands:      # degenerate: play like greedy-safe
-            V = self._visible_board(boards)
-            mv = sorted(rules.pseudo_legal_moves(V), key=lambda m: m.uci())[0]
+        if not boards or not cands:      # no belief at all: a safe move
             self._ranked = []
+            mv = self._fallback()
             return mv, {"policy": "agent", "degenerate": True, "chosen": mv.uci(),
                         "color": "white" if color == chess.WHITE else "black",
                         "time_s": round(time.monotonic() - t0, 4)}
@@ -235,7 +248,7 @@ class AgentPolicy:
         log = {"policy": "agent",
                "color": "white" if color == chess.WHITE else "black",
                "time_s": round(time.monotonic() - t0, 4),
-               "belief_size": bel.size, "overflowed": bel.overflowed,
+               "belief_size": bel.size, "overflowed": bel.overflowed, "repaired": bel.repaired,
                "k": n, "root_rule": cfg["root_rule"], "info_term": cfg["info_term"],
                "lambda1": lam1, "lambda2": lam2,
                "chosen": chosen_u,

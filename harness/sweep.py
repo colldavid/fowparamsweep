@@ -38,8 +38,8 @@ PROTOCOLS = {
 BASE_CFG = {"type": "agent", "mix_topk": 3, "mix_temp": 0.05, "cap": 5000}
 # per-move guard and game clock scale with the budget: they only catch runaway
 # moves; the real budget is (k, depth), fixed per cell
-TIME_CAP_S = {"B1": 5.0, "B2": 12.0, "B3": 25.0}
-TC = {"B1": "90+1", "B2": "300+4", "B3": "600+8"}
+TIME_CAP_S = {"B1": 8.0, "B2": 20.0, "B3": 40.0}
+TC = {"B1": "240+4", "B2": "600+10", "B3": "1200+20"}
 
 CSV_FIELDS = ["cell_id", "budget", "k_samples", "depth", "root_rule", "info_term",
               "lambda1", "lambda2", "games", "score", "ci_lo", "ci_hi", "elo", "elo_lo",

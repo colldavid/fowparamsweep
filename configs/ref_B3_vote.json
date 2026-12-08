@@ -6,7 +6,7 @@
  "lambda2": 0.0,
  "mix_topk": 3,
  "mix_temp": 0.05,
- "time_cap_s": 25.0,
+ "time_cap_s": 40.0,
  "cap": 5000,
  "k_samples": 128,
  "depth": 3,

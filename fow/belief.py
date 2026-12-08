@@ -175,6 +175,7 @@ class Belief:
         self.turn = chess.WHITE
         self.arr = _rows([board_key(chess.Board())])
         self.overflowed = False          # latched once the set is ever truncated
+        self.repaired = 0                # times an emptied set was repaired instead
         self._consistent_with: str | None = None   # obs the array is already filtered by
 
     @property
@@ -267,11 +268,14 @@ class Belief:
             seed = self.rng.getrandbits(64) if limit else 0
             out, total = _fast.expand(self.arr.tobytes(), len(self.arr),
                                       mover == chess.WHITE, obs_b, limit, seed)
-            self.arr = np.frombuffer(out, dtype=np.uint8).reshape(-1, REC)
+            children = np.frombuffer(out, dtype=np.uint8).reshape(-1, REC)
             if limit and total > limit:
                 self.overflowed = True
             if obs is not None:
+                if not len(children):
+                    children = self._repair(self.arr, obs)
                 self._consistent_with = obs
+            self.arr = children
         else:
             own = rules.own_symbols(self.color)
             children: set[Key] = set()
@@ -285,7 +289,11 @@ class Belief:
                     if obs is not None and not key_consistent(ck, obs, self.color):
                         continue
                     children.add(ck)
-            self.arr = _rows(sorted(children))
+            if obs is not None and not children and len(self.arr):
+                self.arr = self._repair(self.arr, obs)
+                self._consistent_with = obs
+            else:
+                self.arr = _rows(sorted(children))
         self.turn = not mover
 
     def expand_opponent_reference(self) -> None:
@@ -311,11 +319,39 @@ class Belief:
         return ok
 
     def filter(self, obs: str) -> None:
-        """Drop boards inconsistent with obs, then enforce the cap."""
+        """Drop boards inconsistent with obs, then enforce the cap. If that
+        would drop every board (the truth was lost to the cap), repair the
+        boards instead of emptying the set."""
         if len(self.arr) and obs != self._consistent_with:
-            self.arr = self.arr[self._consistent_mask(obs)]
+            mask = self._consistent_mask(obs)
+            self.arr = self.arr[mask] if mask.any() else self._repair(self.arr, obs)
         self._consistent_with = None
         self._truncate()
+
+    _CASTLE_REQ = ((1, chess.E1, "K", chess.H1, "R"), (2, chess.E1, "K", chess.A1, "R"),
+                   (4, chess.E8, "k", chess.H8, "r"), (8, chess.E8, "k", chess.A8, "r"))
+
+    def _repair(self, rows: np.ndarray, obs: str) -> np.ndarray:
+        """Force rows to agree with obs: visible squares take the observed
+        content, our pieces vanish from fogged squares, a now-visible enemy
+        king displaces hidden copies, castling bits without their king/rook
+        are cleared, ep is dropped. Consistent by construction; hidden
+        material may be off, which is the price of having lost the truth."""
+        o = np.frombuffer(obs.encode(), dtype=np.uint8)
+        vis = o != ord("?")
+        new = rows.copy()
+        pl = new[:, :64]
+        pl[~vis[None, :] & np.isin(pl, _OWN[self.color])] = _EMPTY
+        ek = ord("k" if self.color == chess.WHITE else "K")
+        if (o == ek).any():
+            pl[~vis[None, :] & (pl == ek)] = _EMPTY
+        pl[:, vis] = o[vis]
+        for bit, ksq, ksym, rsq, rsym in self._CASTLE_REQ:
+            bad = (pl[:, ksq] != ord(ksym)) | (pl[:, rsq] != ord(rsym))
+            new[bad, 64] &= 255 - bit
+        new[:, 65] = EP_NONE
+        self.repaired += 1
+        return np.unique(new, axis=0)
 
     def _legal_mask(self, move: chess.Move) -> np.ndarray:
         """Per-board pseudo-legality of one of OUR candidate moves. Only

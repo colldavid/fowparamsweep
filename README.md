@@ -86,6 +86,25 @@ Reproducibility: random seeds are fixed per game id; the referee's opening plies
 bots' sampling are reproducible. Report in score and win probability; convert to Elo only
 in the summary table.
 
+## Milestone status (brief §5)
+
+| # | milestone | acceptance | status |
+|---|-----------|------------|--------|
+| 1 | rules | `pytest tests/test_rules.py` | **green** (14 tests) |
+| 2 | v0 bot + referee | 20 games, zero protocol errors | **accepted** — 20/20 adjudicated by the rules, no junk/timeouts |
+| 3 | belief tracker | truth-in-belief 100% until first overflow; < 0.5 s/update at cap | **accepted** — 50 random-vs-random games: exact set 100% on 876 decision plies (sets up to 42k boards); cap=5000: 100% before overflow, 60 ms mean / 0.33 s max per update at cap, 0 updates over 0.5 s (`harness/belief_check.py`; needed the compiled core in `fow/fowfast.c` — pure Python was 2.6 s mean) |
+| 4 | engine + vote agent (λ=0) | ≥ 85% vs greedy, ≥ 60% vs naive_stockfish, 100 games each at B1, never over `time_cap_s` | *(running)* |
+| 5 | terms | unit tests | **green** (5 tests) |
+| 6 | ladder null test | 200 games same config / different seed → CI ∋ 0.5 | *(pending)* |
+| 7 | subgame root | < 1 s/move overhead at k=128; ≥ 50% vs vote at B2 over 200 games | *(pending)* |
+| 8 | sweep + analyze (fun-size) | results.csv, plots, README table, verdict | *(pending)* |
+
+Measured per-move cost on the development machine (22 cores, Stockfish 19): a B1
+decision (k=32, depth 1, ~1,000 engine evaluations) takes ~0.8 s unloaded; B2 about 4×.
+This is engine-bound (~0.4 ms per depth-1 search, pipelined), above the brief's 0.15–0.4 s
+expectation, so the local clocks are 90+1 (B1) and 300+4 (B2); the per-cell budget (k,
+depth) is what is held fixed.
+
 ## Predicted score ranges (written before each run)
 
 | run | predicted (before) | actual (after) |

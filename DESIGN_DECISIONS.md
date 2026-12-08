@@ -65,6 +65,15 @@ Interpretations, deviations, and engineering choices made while implementing the
   and 42% after; cap=20,000 → 0.23 s mean / 1.4 s max, 112 updates over 0.5 s, truth
   after overflow 53%. The acceptance bar is time-based, so 5,000 is the default; the
   cap is a one-line config change if a later run wants to buy truth rate with time.
+- **An emptied belief is repaired, never left empty.** Once the cap has dropped the true
+  board, a later observation can rule out every remaining board. The first M4 ladders
+  showed what happens then: 119 decisions in 14 of 200 games were made with an empty
+  set, and the agent — reduced to picking the first visible-board move — repeated a
+  blocked pawn push until it forfeited. `Belief._repair` instead overwrites the
+  visible squares of the surviving boards with the observation (clearing our pieces
+  from fog, hidden copies of a now-visible enemy king, and castling rights whose
+  king/rook are gone). The result is consistent by construction; hidden material may be
+  off. The `repaired` counter is logged per move so the rate is measurable per cell.
 - `filter`, `update_own_move`, and per-board legality of a candidate move
   (`_legal_mask`, used by `refute_move`) are vectorized over the array. `update_own_move`
   needs no per-board legality check except en passant: everything else our move touches
@@ -142,6 +151,9 @@ Interpretations, deviations, and engineering choices made while implementing the
   rights taken from the belief, which all boards share), **plus en passant captures from
   any sampled board** — ep rights are not in the observation string, they live in the
   belief. A candidate illegal on a sampled board scores −1 there, per the brief.
+- **Retry after `illegal`:** next candidate by score, then `rules.safe_moves` (guaranteed
+  legal from the observation alone), and never a move already rejected this turn. The
+  same safe-move filter is what random/greedy play from.
 - Candidate scoring order is shuffled per decision so that if the `time_cap_s` guard
   ever truncates scoring, the bias is random rather than systematically favoring
   a1-side moves. Softmax over the top `mix_topk` by `mix_temp`, never argmax.

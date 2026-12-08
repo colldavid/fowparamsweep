@@ -135,6 +135,36 @@ def is_consistent(board: chess.Board, obs: str, color: chess.Color) -> bool:
     return True
 
 
+def is_safe_move(board: chess.Board, move: chess.Move, obs: str) -> bool:
+    """Guaranteed legal on the true board given only our observation: the
+    path and destination are visibly empty, or the destination is a visible
+    capture. `board` is the visible board (fog = empty, our side to move).
+    Only pawn pushes, slider paths, the castling rook path and en passant can
+    be visible-board-legal yet true-board-illegal, and this excludes them."""
+    p = board.piece_at(move.from_square)
+    if p is None:
+        return False
+    if p.piece_type == chess.KING and \
+            abs(chess.square_file(move.to_square) - chess.square_file(move.from_square)) > 1:
+        home = 0 if p.color == chess.WHITE else 7
+        files = (5, 6) if chess.square_file(move.to_square) == 6 else (1, 2, 3)
+        return all(obs[chess.square(f, home)] == "-" for f in files)
+    for s in chess.SquareSet.between(move.from_square, move.to_square):
+        if obs[s] != "-":
+            return False
+    if board.piece_at(move.to_square) is not None:
+        return True
+    return obs[move.to_square] == "-"
+
+
+def safe_moves(board: chess.Board, obs: str) -> list[chess.Move]:
+    """Pseudo-legal moves of the visible board that are safe, sorted by uci;
+    falls back to all of them when none is (forced risk)."""
+    moves = sorted(pseudo_legal_moves(board), key=lambda m: m.uci())
+    safe = [m for m in moves if is_safe_move(board, m, obs)]
+    return safe or moves
+
+
 # ---------------------------------------------------------------------------
 # terminal
 

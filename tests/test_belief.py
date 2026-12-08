@@ -207,6 +207,47 @@ def test_refute_move_keeps_only_blocked_boards():
     assert bel.keys == {B.board_key(blocked)}
 
 
+def test_filter_repairs_instead_of_emptying():
+    # open h-file: white's rook sees h8 empty, but the only board in the
+    # belief still has black's rook (and castling right) there
+    truth = chess.Board("rnbqkbr1/ppppppp1/8/8/8/8/PPPPPPP1/RNBQKBNR w KQq - 0 1")
+    wrong = chess.Board("rnbqkbnr/ppppppp1/8/8/8/8/PPPPPPP1/RNBQKBNR w KQkq - 0 1")
+    bel = B.Belief(chess.WHITE, cap=None, seed=0)
+    bel.set_keys([B.board_key(wrong)], chess.WHITE)
+    obs = rules.observation(truth, chess.WHITE)
+    assert obs[chess.H8] == "-" and obs[chess.G8] == "?"
+    bel.filter(obs)
+    assert bel.size == 1 and bel.repaired == 1
+    row = bel.arr[0].tobytes()
+    assert B.key_consistent(row, obs, chess.WHITE)
+    assert row[chess.H8] == ord("-")
+    assert row[64] & 4 == 0                 # black's kingside right gone with the rook
+    assert row[64] & 8 and row[64] & 3      # queenside (hidden) and white's rights kept
+    # a consistent set is left alone
+    ok = B.Belief(chess.WHITE, cap=None, seed=0)
+    ok.set_keys([B.board_key(truth)], chess.WHITE)
+    ok.filter(obs)
+    assert ok.size == 1 and ok.repaired == 0
+
+
+def test_safe_moves_are_true_legal():
+    for b in random_game_positions(11, n_games=25, max_plies=50):
+        if rules.terminal(b) is not None:
+            continue
+        color = b.turn
+        obs = rules.observation(b, color)
+        V = chess.Board(None)
+        for s in range(64):
+            if obs[s] not in ("-", "?"):
+                V.set_piece_at(s, chess.Piece.from_symbol(obs[s]))
+        V.turn = color
+        V.castling_rights = b.clean_castling_rights()
+        legal = set(rules.pseudo_legal_moves(b))
+        for m in rules.pseudo_legal_moves(V):
+            if rules.is_safe_move(V, m, obs):
+                assert m in legal, (b.fen(), m.uci())
+
+
 def test_cap_truncates_and_latches():
     bel = B.Belief(chess.WHITE, cap=10, seed=0)
     bel.set_keys([B.board_key(b) for b in random_game_positions(7, n_games=5, max_plies=30)],
