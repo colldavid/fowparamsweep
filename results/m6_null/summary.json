@@ -1,0 +1,25 @@
+{
+ "a": "configs/ref_B1_vote.json",
+ "b": "configs/ref_B1_vote_seed2.json",
+ "games": 200,
+ "pairs": 100,
+ "score_a": 0.5225,
+ "ci95": [
+  0.455,
+  0.59
+ ],
+ "elo_diff": 15.645167545330544,
+ "elo_ci95": [
+  -31.354042247811975,
+  63.22726196896345
+ ],
+ "wins": 103,
+ "draws": 3,
+ "losses": 94,
+ "reasons": {
+  "terminal": 200
+ },
+ "mean_plies": 63.895,
+ "sprt": null,
+ "tc": "240+4"
+}
